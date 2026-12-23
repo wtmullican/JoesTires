@@ -6,6 +6,7 @@
   --ok: #23603f; --ok-bg: #e2f1e8; --info: #1a5596; --info-bg: #e3eefa;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Archivo, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 h1, h2, p, ul, dl, dd { margin: 0; padding: 0; }
 ul { list-style: none; }

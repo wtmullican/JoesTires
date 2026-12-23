@@ -1,0 +1,10 @@
+
+/* Demo only */
+:root { color-scheme: light; }
+.demo-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; background: #fdf0d2; color: #4d3200; font-size: .9rem; padding: .2rem max(1rem, calc((100vw - 760px) / 2)); }
+.demo-bar button { flex: none; min-height: 44px; background: none; border: 0; font: inherit; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pdf-view { width: min(860px, calc(100vw - 1rem)); max-width: none; height: calc(100dvh - 1rem); max-height: none; padding: 0; overflow: hidden; }
+.pdf-view[open] { display: flex; flex-direction: column; }
+.pdf-view header { display: flex; justify-content: space-between; gap: .6rem; padding: .7rem; border-bottom: 1px solid var(--line); }
+.pdf-pages { overflow: auto; flex: 1; background: #dfe6e7; padding: .7rem; }
+.pdf-pages canvas { display: block; width: 100%; height: auto; background: #fff; margin-bottom: .7rem; }

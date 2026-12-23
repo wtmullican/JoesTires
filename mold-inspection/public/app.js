@@ -5,6 +5,8 @@ import {
 import { drafts, queuedPhotos } from './store.js';
 
 const root = document.getElementById('app');
+// The demo build supplies its own photo addresses, because it has no server.
+const fileUrl = (path) => globalThis.demo?.fileUrl(path) ?? `/api${path}`;
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let me = null;
 let settings = null;
@@ -50,7 +52,11 @@ function ask({ title, body = '', fields = '', confirm, cancel = 'Cancel', danger
       <button type="button" class="btn" data-cancel>${esc(cancel)}</button></div></form>`;
     document.body.append(d);
     let result = null;
-    d.querySelector('form').addEventListener('submit', (e) => { result = Object.fromEntries(new FormData(e.target)); });
+    d.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      result = Object.fromEntries(new FormData(e.target));
+      d.close();
+    });
     d.querySelector('[data-cancel]').addEventListener('click', () => d.close());
     d.addEventListener('close', () => { d.remove(); resolve(result); });
     d.showModal();
@@ -269,7 +275,7 @@ function photosHtml(room) {
   const done = cur.photos.filter(inRoom(room));
   const waiting = cur.queued.filter(inRoom(room));
   return `<ul class="photos">
-    ${done.map((p) => `<li><a href="/api/photos/${p.id}" target="_blank" rel="noopener"><img src="/api/photos/${p.id}" alt="${esc(p.caption || 'Inspection photo')}" loading="lazy"></a>
+    ${done.map((p) => `<li><a href="${fileUrl(`/photos/${p.id}`)}" target="_blank" rel="noopener"><img src="${fileUrl(`/photos/${p.id}`)}" alt="${esc(p.caption || 'Inspection photo')}" loading="lazy"></a>
       <input value="${esc(p.caption)}" data-caption="${p.id}" placeholder="Add a caption" aria-label="Photo caption" maxlength="300" ${locked ? 'disabled' : ''}>
       ${locked ? '' : `<button type="button" class="link" data-act="delete-photo" data-id="${p.id}">Remove</button>`}</li>`).join('')}
     ${waiting.map((p) => `<li class="waiting"><img src="${p.url}" alt="Photo waiting to upload"><span>${esc(p.error ? `Not uploaded: ${p.error}` : 'Waiting to upload')}</span>
@@ -285,7 +291,7 @@ function drawPhotos() {
 
 // ---------- Pages ----------
 const shell = (content, active = '') => `
-  <header class="top"><a class="brand" href="#/">${hasLogo ? '<img src="/api/logo" alt="">' : ''}<b>${esc(settings.name)}</b></a>
+  <header class="top"><a class="brand" href="#/">${hasLogo ? `<img src="${fileUrl('/logo')}" alt="">` : ''}<b>${esc(settings.name)}</b></a>
     <nav><a href="#/" ${active === 'home' ? 'aria-current="page"' : ''}>Inspections</a><a href="#/settings" ${active === 'settings' ? 'aria-current="page"' : ''}>Settings</a></nav></header>
   <main>${content}</main>`;
 
@@ -507,7 +513,7 @@ async function settingsPage() {
       <section><h2>Business</h2><p class="muted">Printed at the top of every report and estimate.</p>${field('Business name', 'name', { src })}
         <div class="two">${field('Phone', 'phone', { type: 'tel', src })}${field('Email', 'email', { type: 'email', src })}</div>
         ${field('Address', 'address', { src })}${field('License number', 'license', { src })}
-        <div class="logo">${hasLogo ? `<img src="/api/logo?${Date.now()}" alt="Current logo">` : ''}<label class="btn add-photo">${hasLogo ? 'Replace logo' : 'Add logo'}<input type="file" accept="image/*" id="logo"></label>
+        <div class="logo">${hasLogo ? `<img src="${fileUrl(`/logo?${Date.now()}`)}" alt="Current logo">` : ''}<label class="btn add-photo">${hasLogo ? 'Replace logo' : 'Add logo'}<input type="file" accept="image/*" id="logo"></label>
         ${hasLogo ? '<button type="button" class="link" data-act="remove-logo">Remove logo</button>' : ''}</div></section>
       <section><h2>Price list</h2><p class="muted">Used by "Build from findings". Leave a price blank to fill it in on each job.</p><div id="rates">${ratesHtml()}</div>
         <button type="button" class="btn" data-act="add-rate">Add price</button></section>
@@ -680,7 +686,7 @@ root.addEventListener('change', async (e) => {
       await api('PUT', '/logo', blob);
       hasLogo = true;
       document.querySelector('.logo img')?.remove();
-      document.querySelector('.logo').insertAdjacentHTML('afterbegin', `<img src="/api/logo?${Date.now()}" alt="Current logo">`);
+      document.querySelector('.logo').insertAdjacentHTML('afterbegin', `<img src="${fileUrl(`/logo?${Date.now()}`)}" alt="Current logo">`);
       toast('Logo saved.');
     }
   } catch (err) {

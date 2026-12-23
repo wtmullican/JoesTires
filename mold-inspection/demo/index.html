@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mold inspection demo</title>
+<meta name="claude:search" content="A working demo of a phone-first mold inspection app. A person records the client and property, goes room by room with moisture readings, photos and notes, builds an estimate, and previews or saves the PDF report. White cards on pale grey with a dark teal header. Also known as a field inspection form or home inspection checklist app.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="demo-bar"><p><b>Demo.</b> Entries stay in this browser only. Use made-up customers.</p><button type="button" id="demo-reset">Start over</button></div>
+<div id="app"><p class="center">Loading…</p></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+  globalThis.demoLibs = {
+    pdfkit: 'https://cdn.jsdelivr.net/npm/pdfkit@PDFKIT_VERSION/js/pdfkit.standalone.js',
+    viewer: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+    worker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+  };
+</script>
+<script type="module" src="backend.js"></script>
+</body>
+</html>

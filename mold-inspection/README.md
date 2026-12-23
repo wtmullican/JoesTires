@@ -48,3 +48,6 @@ snapshot, so the database is copied in one consistent piece.
 `server.js` API and sign-in, `db.js` database, `pdf.js` PDFs, `public/model.js` record shape and
 estimate math shared by browser and server, `public/app.js` screens and syncing.
 Run tests with `npm test`.
+
+`node demo/build.js <output folder>` builds a demo that runs in the browser with no server.
+It reuses the real screens and PDF code, and has no sign-in, so never use it for real customers.
