@@ -22,12 +22,24 @@ export function parseAddress(text) {
   const words = tokens(street);
   const number = /^\d+$/.test(words[0] ?? '') ? words.shift() : '';
   const later = tokens(rest.join(' '));
+  // Without commas, the ZIP and state end up on the street line.
+  let zip = /\b(\d{5})(?:-\d{4})?\s*$/.exec(rest.join(' '))?.[1] ?? '';
+  if (!rest.length && words.length > 1) {
+    const typed = /\s(\d{5})(-\d{4})?\s*$/.exec(street);
+    if (typed) { zip = typed[1]; words.splice(typed[2] ? -2 : -1); }
+    if (words.length > 1 && ['FL', 'FLORIDA'].includes(words.at(-1))) words.pop();
+  }
   let unit = '';
   for (const list of [words, later]) {
     const at = list.findIndex((w) => UNIT.has(w));
-    if (at >= 0) unit = list.splice(at).slice(1).find((w) => !UNIT.has(w)) ?? '';
+    if (at < 0) continue;
+    // Take the unit itself and leave any city typed after it.
+    let end = at;
+    while (UNIT.has(list[end])) end++;
+    unit = list[end] ?? '';
+    list.splice(at, end - at + 1);
   }
-  return { number, words, unit, zip: /\b(\d{5})(?:-\d{4})?\s*$/.exec(rest.join(' '))?.[1] ?? '' };
+  return { number, words, unit, zip };
 }
 
 /**
@@ -35,13 +47,17 @@ export function parseAddress(text) {
  * distinctive street word; the last word may be unfinished.
  */
 export function matchParcels(query, records, limit = 8) {
-  const { words, unit, zip } = parseAddress(query);
-  const needed = words.filter((w) => !LOOSE.has(w));
+  const { words: typed, unit, zip } = parseAddress(query);
   const scored = [];
-  if (!words.length) return { results: [], more: 0 };
+  if (!typed.length) return { results: [], more: 0 };
   for (const r of records) {
     const have = tokens(`${r.address} ${r.unit}`).slice(1);
     const hit = (w) => have.includes(w);
+    // The city may be typed without a comma. Drop it, but only if a street is left.
+    const city = tokens(r.city);
+    const withCity = typed.length > city.length && city.length && city.every((c, i) => typed.at(i - city.length) === c);
+    const words = withCity ? typed.slice(0, -city.length) : typed;
+    const needed = words.filter((w) => !LOOSE.has(w));
     if (!(needed.length ? needed : words).every((w, i, all) => hit(w) || (i === all.length - 1 && w.length > 2 && have.some((h) => h.startsWith(w))))) continue;
     let score = words.filter(hit).length * 10 - Math.abs(have.length - words.length);
     if (unit) score += have.includes(unit) ? 50 : -20;

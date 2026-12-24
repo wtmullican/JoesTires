@@ -140,7 +140,11 @@ test('addresses match however people write them, without guessing', () => {
   assert.equal(first('100 Main Street Apt 14').unit, '14');
   assert.equal(first('100 Main Street, #4, Sarasota').unit, '4');
   assert.equal(first('100 palmet').address, '100 PALMETTO LN');
+  assert.equal(first('100 South Palm Avenue Sarasota fl').address, '100 S PALM AVE');
+  assert.equal(first('100 main st unit 14 sarasota florida 34236').unit, '14');
+  assert.equal(first('100 Sarasota fl'), undefined, 'a city alone is not a street');
   assert.equal(first('100 Oak St'), undefined);
+  assert.equal(first('100 Oak St Sarasota FL'), undefined);
   assert.deepEqual(parseAddress('100 Main St, Sarasota, FL 34236-1234'), { number: '100', words: ['MAIN', 'ST'], unit: '', zip: '34236' });
   assert.equal(parcelAddress(all[3]), '100 Main St Unit 4, Sarasota, FL 34236');
 });

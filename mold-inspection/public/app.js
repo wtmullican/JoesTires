@@ -623,6 +623,7 @@ const actions = {
     }
     if (!box.isConnected) return;
     if (!found.loaded) return say('No public records are loaded yet. The README explains how to add your county.');
+    if (!found.results.length && /^3[2-4]\d{3}$/.test(number)) return say(`${number} looks like a ZIP code. Start with the house number, such as 3205 Main St.`);
     if (!found.results.length) return say('No match in the public records. Check the spelling, or fill it in yourself.');
     lookupResults = found.results;
     box.innerHTML = `<p>${found.results.length === 1 ? 'Is this it?' : 'Pick the right one:'}</p><ul class="rows">${found.results.map((r, n) => `<li><button type="button" data-act="use-parcel" data-n="${n}">
