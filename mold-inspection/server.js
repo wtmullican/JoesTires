@@ -1,10 +1,12 @@
 import express from 'express';
+import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, hashPassword, checkPassword, hashToken, newToken } from './db.js';
 import { normalize, normalizeSettings, estimateProblems, DEFAULT_SETTINGS, COVER } from './public/model.js';
+import { parseAddress, matchParcels } from './public/parcels.js';
 import { reportPdf, estimatePdf } from './pdf.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -286,6 +288,20 @@ export function createApp({ dataDir, setupCode, secure = false }) {
     db.prepare('DELETE FROM photos WHERE id = ?').run(photo.id);
     rmSync(photoFile(photo.id), { force: true });
     res.json({ ok: true });
+  });
+
+  // ---- Public property records, loaded by tools/import-parcels.js ----
+  const parcelFile = join(dataDir, 'parcels.db');
+  api.get('/parcels', (req, res) => {
+    const q = String(req.query.q ?? '').slice(0, 300);
+    if (!existsSync(parcelFile)) return res.json({ loaded: false, results: [], more: 0 });
+    const parcels = new DatabaseSync(parcelFile, { readOnly: true });
+    try {
+      parcels.exec('PRAGMA busy_timeout = 3000');
+      const rows = parcels.prepare('SELECT address, unit, city, zip, use, sqft, built, lot, buildings, year FROM parcels WHERE number = ?')
+        .all(Number(parseAddress(q).number) || -1);
+      res.json({ loaded: true, ...matchParcels(q, rows) });
+    } finally { parcels.close(); }
   });
 
   // ---- PDFs ----

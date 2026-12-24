@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { readFileSync } from 'node:fs';
-import { LABELS, COVER, sectionSqft, measuredSqft, lineCents, totals, money } from './public/model.js';
+import { LABELS, COVER, fromRecord, sectionSqft, measuredSqft, lineCents, totals, money } from './public/model.js';
 
 const INK = '#14242b';
 const MUTED = '#5a6b72';
@@ -166,6 +166,8 @@ export function reportPdf({ data, photos, status, settings, logo }) {
     settings, logo, title: 'Mold inspection report', draft: status !== 'complete',
     subtitle: data.property.address || 'Address not recorded',
   });
+  const { record } = data.property;
+  const source = ' (public record)';
   const cover = photos.findLast((p) => p.room === COVER);
   if (cover) {
     try {
@@ -183,10 +185,11 @@ export function reportPdf({ data, photos, status, settings, logo }) {
     ['Inspection date', longDate(data.date)],
     ['Inspector', data.inspector],
     ['Property type', data.property.type],
-    ['Year built', data.property.yearBuilt],
-    ['Building size', withUnit(data.property.sqft, ' sq ft')],
+    ['Year built', data.property.yearBuilt + (record && fromRecord(data.property.yearBuilt, record.built) ? source : '')],
+    ['Building size', withUnit(data.property.sqft, ' sq ft') + (record && fromRecord(data.property.sqft, record.sqft) ? source : '')],
     ['Outdoor temperature', withUnit(data.outdoor.temp, ' °F')],
     ['Outdoor humidity', withUnit(data.outdoor.rh, '%')],
+    ...(record?.lot ? [['Lot size', `${record.lot.toLocaleString('en-US')} sq ft${source}`]] : []),
   ]);
 
   if (data.summary) { heading(doc, 'Summary of findings'); body(doc, data.summary); }

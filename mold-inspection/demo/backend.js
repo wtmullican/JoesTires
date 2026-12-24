@@ -1,5 +1,8 @@
 // Stands in for server.js inside the browser, so the real screens can be tried without hosting.
 import { normalize, normalizeSettings, estimateProblems, DEFAULT_SETTINGS, COVER, uid } from './model.js';
+import { parseAddress, matchParcels } from './parcels.js';
+
+const CITY = 'Sarasota'; // The records packed with the demo.
 
 // ---------- Storage: this browser, or memory if the browser refuses ----------
 const KEY = 'state';
@@ -111,6 +114,20 @@ const routes = [
   ['DELETE', /^\/photos\/(\w+)$/, ([id]) => { state.photos = state.photos.filter((p) => p.id !== id); return { ok: true }; }],
   ['PUT', /^\/settings$/, (_, body) => (state.settings = normalizeSettings(body))],
   ['PUT', /^\/logo$/, (_, bytes) => { state.logo = { key: uid(), bytes }; return { ok: true }; }],
+  ['GET', /^\/parcels\?q=(.*)$/, async ([q]) => {
+    const text = decodeURIComponent(q);
+    const number = Number(parseAddress(text).number);
+    const res = await realFetch(`parcels-${number % 40}.csv`);
+    if (!res.ok) return { loaded: false, results: [], more: 0 };
+    const [head, ...lines] = (await res.text()).split('\n');
+    const names = head.split(',');
+    const records = lines.filter((l) => l.startsWith(`${number} `)).map((l) => {
+      const r = Object.fromEntries(l.split(',').map((v, n) => [names[n], v]));
+      for (const k of ['sqft', 'built', 'lot', 'buildings', 'year']) r[k] = r[k] ? Number(r[k]) : null;
+      return { ...r, city: CITY };
+    });
+    return { loaded: true, ...matchParcels(text, records) };
+  }],
   ['DELETE', /^\/logo$/, () => { state.logo = null; return { ok: true }; }],
   ['GET', /^\/users$/, () => state.users],
   ['POST', /^\/(users|password|logout)$/, () => fail(400, 'Staff accounts and passwords are turned off in the demo.')],
@@ -125,7 +142,7 @@ globalThis.fetch = async (url, options = {}) => {
     for (const [m, pattern, handle] of routes) {
       const match = m === method && pattern.exec(url.slice(4));
       if (!match) continue;
-      const result = structuredClone(handle(match.slice(1), input));
+      const result = structuredClone(await handle(match.slice(1), input));
       if (method !== 'GET') await persist();
       return reply(200, result);
     }

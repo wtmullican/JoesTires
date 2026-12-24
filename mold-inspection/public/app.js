@@ -2,6 +2,7 @@ import {
   uid, num, feet, sectionSqft, measuredSqft, COVER, normalize, totals, lineCents, money, estimateProblems, linesFromFindings, reportGaps,
   PROPERTY_TYPES, MATERIALS, SAMPLE_TYPES, LABELS, RATE_BASIS,
 } from './model.js';
+import { parseAddress, parcelAddress, propertyType } from './parcels.js';
 import { drafts, queuedPhotos } from './store.js';
 
 const root = document.getElementById('app');
@@ -456,6 +457,8 @@ const VIEWS = {
     <section><h2>Client</h2>${field('Name', 'client.name')}
       <div class="two">${field('Phone', 'client.phone', { type: 'tel' })}${field('Email', 'client.email', { type: 'email' })}</div></section>
     <section><h2>Property</h2>${field('Address', 'property.address')}
+      <div class="lookup"><button type="button" class="btn" data-act="lookup">Look up property</button><div id="lookup" role="status"></div></div>
+      ${cur.data.property.record ? `<p class="muted" id="record-note">Filled in from the ${esc(cur.data.property.record.year ?? '')} county tax roll. Check it on site.</p>` : ''}
       <div class="two">${select('Property type', 'property.type', PROPERTY_TYPES)}${field('Year built', 'property.yearBuilt', { attrs: 'inputmode="numeric"' })}</div>
       ${measure('property', 'House measurements', 'Building size', true)}</section>
     <section><h2>Visit</h2><div class="two">${field('Date', 'date', { type: 'date' })}${field('Inspector', 'inspector')}
@@ -549,6 +552,7 @@ function drawTotals() {
 }
 
 // ---------- Settings ----------
+let lookupResults = [];
 let form = null; // Editable copy of the business settings.
 async function settingsPage() {
   const isOwner = me.role === 'owner';
@@ -605,6 +609,44 @@ const actions = {
     go(`#/i/${cur.id}/rooms`);
   },
   'add-reading'({ n }) { cur.data.rooms[n].readings.push(normalize({ rooms: [{ readings: [{}] }] }).rooms[0].readings[0]); edited(); drawEditor(); },
+  async lookup() {
+    const box = document.getElementById('lookup');
+    const q = cur.data.property.address;
+    const say = (text) => { box.innerHTML = `<p>${esc(text)}</p>`; };
+    const { number, words } = parseAddress(q);
+    if (!number || !words.length) return say('Type the house number and street first, such as 1200 Main St.');
+    say('Looking…');
+    let found;
+    try { found = await api('GET', `/parcels?q=${encodeURIComponent(q)}`); } catch (err) {
+      if (err.status === 401) throw err;
+      return say(err.message);
+    }
+    if (!box.isConnected) return;
+    if (!found.loaded) return say('No public records are loaded yet. The README explains how to add your county.');
+    if (!found.results.length) return say('No match in the public records. Check the spelling, or fill it in yourself.');
+    lookupResults = found.results;
+    box.innerHTML = `<p>${found.results.length === 1 ? 'Is this it?' : 'Pick the right one:'}</p><ul class="rows">${found.results.map((r, n) => `<li><button type="button" data-act="use-parcel" data-n="${n}">
+      <b>${esc(parcelAddress(r))}</b><small>${esc([r.sqft ? `${r.sqft.toLocaleString('en-US')} sq ft` : 'No building size on record', r.built ? `built ${r.built}` : '', propertyType(r.use), r.buildings > 1 ? `${r.buildings} buildings` : ''].filter(Boolean).join(', '))}</small></button></li>`).join('')}</ul>
+      ${found.more ? `<p class="muted">${found.more} more match. Add the full street name, unit, or ZIP to narrow it down.</p>` : ''}`;
+  },
+  async 'use-parcel'({ n }) {
+    const ins = cur;
+    const r = lookupResults[n];
+    const p = ins.data.property;
+    const found = { sqft: r.sqft, yearBuilt: r.built ? String(r.built) : '', type: propertyType(r.use) };
+    const names = { sqft: 'building size', yearBuilt: 'year built', type: 'property type' };
+    const clash = Object.keys(found).filter((k) => found[k] && p[k] && p[k] !== found[k]);
+    const replace = !clash.length || await ask({ title: 'Replace what you entered?', confirm: 'Use public record', cancel: 'Keep mine',
+      body: `The public record has a different ${clash.map((k) => `${names[k]} (${typeof found[k] === 'number' ? `${found[k].toLocaleString('en-US')} sq ft` : found[k]})`).join(' and ')}.` });
+    if (cur !== ins) return;
+    p.address = parcelAddress(r);
+    for (const k of Object.keys(found)) if (found[k] && (!p[k] || replace)) p[k] = found[k];
+    p.record = { sqft: r.sqft, built: found.yearBuilt, lot: r.lot, year: r.year };
+    edited();
+    const y = scrollY;
+    drawEditor();
+    scrollTo(0, y);
+  },
   'add-section'({ path }) {
     at(cur.data, path).sections.push(normalize({ property: { sections: [{}] } }).property.sections[0]);
     edited();
@@ -733,6 +775,11 @@ root.addEventListener('input', (e) => {
     return;
   }
   assign(inSettings ? form : cur.data, t.dataset.bind, 'number' in t.dataset ? num(t.value, -1e7) : t.value);
+  // A retyped address may be a different property, so the old record no longer applies.
+  if (t.dataset.bind === 'property.address') {
+    cur.data.property.record = null;
+    document.getElementById('record-note')?.remove();
+  }
   if (!inSettings) { edited(); drawTitle(); drawTotals(); }
 });
 

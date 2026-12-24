@@ -34,6 +34,18 @@ Static hosts and hosts that wipe the disk on restart will not work.
 **Back up `DATA_DIR`.** It holds every inspection, photo, and account. Stop the app or use a disk
 snapshot, so the database is copied in one consistent piece.
 
+## Property lookup
+
+**Look up property** fills in building size, year built, type, and lot size from Florida's public tax
+rolls. The app keeps its own copy, so lookups are instant. Load each county you work in:
+
+    node tools/import-parcels.js Sarasota Manatee
+
+It takes a couple of minutes per county and can run while the app is running. In Docker, use
+`docker exec <container> node tools/import-parcels.js Sarasota`. Repeat it about once a year. Owner
+names are never downloaded. The data comes from the state's Florida Statewide Cadastral service;
+counties report it yearly, so recent additions may be missing. Always check it on site.
+
 ## Good to know
 
 - With no signal, an inspection that is already open keeps working. Edits and new photos stay on
@@ -49,5 +61,5 @@ snapshot, so the database is copied in one consistent piece.
 estimate math shared by browser and server, `public/app.js` screens and syncing.
 Run tests with `npm test`.
 
-`node demo/build.js <output folder>` builds a demo that runs in the browser with no server.
+`node demo/build.js <output folder> [parcels.db] [city]` builds a demo that runs in the browser with no server.
 It reuses the real screens and PDF code, and has no sign-in, so never use it for real customers.

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { parseAddress, matchParcels, parcelAddress } from '../public/parcels.js';
 import { createApp } from '../server.js';
 import { normalize, totals, num, linesFromFindings, reportGaps, feet, measuredSqft } from '../public/model.js';
 
@@ -127,4 +129,28 @@ test('lengths read the way people write them, and sections add up', () => {
   }
   assert.equal(measuredSqft([{ length: 12.5, width: 10 }, { length: 4, width: 3 }, { length: 9, width: null }]), 137);
   assert.equal(measuredSqft([]), null);
+});
+
+test('addresses match however people write them, without guessing', () => {
+  const rec = (address, unit = '', zip = '34236') => ({ address, unit, city: 'SARASOTA', zip });
+  const all = [rec('100 N PALM AVE'), rec('100 S PALM AVE'), rec('100 PALMETTO LN'), rec('100 MAIN ST', '4'), rec('100 MAIN ST', '14')];
+  const first = (q) => matchParcels(q, all).results[0];
+  assert.equal(first('100 North Palm Avenue, Sarasota, FL 34236').address, '100 N PALM AVE');
+  assert.equal(first('100 s palm').address, '100 S PALM AVE');
+  assert.equal(first('100 Main Street Apt 14').unit, '14');
+  assert.equal(first('100 Main Street, #4, Sarasota').unit, '4');
+  assert.equal(first('100 palmet').address, '100 PALMETTO LN');
+  assert.equal(first('100 Oak St'), undefined);
+  assert.deepEqual(parseAddress('100 Main St, Sarasota, FL 34236-1234'), { number: '100', words: ['MAIN', 'ST'], unit: '', zip: '34236' });
+  assert.equal(parcelAddress(all[3]), '100 Main St Unit 4, Sarasota, FL 34236');
+});
+
+test('property lookup says when no records are loaded, then finds them', async () => {
+  const path = `/parcels?q=${encodeURIComponent('7 Bay Rd')}`;
+  assert.equal((await call('GET', path)).body.loaded, false);
+  const p = new DatabaseSync(join(dir, 'parcels.db'));
+  p.exec("CREATE TABLE parcels (county, number, address, unit, city, zip, use, sqft, built, lot, buildings, year); INSERT INTO parcels VALUES (68, 7, '7 BAY RD', '', 'SARASOTA', '34239', '001', 1500, 1960, 8000, 1, 2026)");
+  p.close();
+  assert.equal((await call('GET', path)).body.results[0].sqft, 1500);
+  assert.equal((await call('GET', path, null, { as: '' })).status, 401);
 });

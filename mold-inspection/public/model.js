@@ -68,6 +68,9 @@ export function normalize(raw) {
       yearBuilt: str(p.yearBuilt, 10),
       sqft: num(p.sqft),
       sections: sections(p.sections),
+      // What the public tax roll said, kept so the report can say where a number came from.
+      record: p.record && typeof p.record === 'object'
+        ? { sqft: num(p.record.sqft), built: str(p.record.built, 10), lot: num(p.record.lot, 0, 1e10), year: num(p.record.year, 1900, 2200) } : null,
     },
     date: /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '',
     inspector: str(d.inspector),
@@ -128,6 +131,9 @@ export function totals(estimate) {
 
 export const money = (cents) =>
   (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+
+/** Marks a value that still matches the public record, as opposed to one the inspector entered. */
+export const fromRecord = (value, recorded) => value !== null && value !== '' && value === recorded;
 
 /** Reasons an estimate can't be sent yet. */
 export function estimateProblems(estimate) {

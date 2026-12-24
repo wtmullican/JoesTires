@@ -109,6 +109,12 @@ section .rows a, .staff li { padding-inline: 0; }
 .totals .sum { font-size: 1.3rem; font-weight: 700; }
 .gaps { columns: 2 240px; padding-left: 1.1rem; list-style: disc; }
 
+.lookup, #lookup { display: grid; gap: .6rem; min-width: 0; }
+#lookup:empty { display: none; }
+#lookup .rows { border: 1px solid var(--line); }
+#lookup .rows button { display: grid; width: 100%; padding: .75rem .9rem; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
+#lookup .rows button:hover b { text-decoration: underline; text-underline-offset: 3px; }
+
 h3 { margin: 0; font-size: 1rem; font-weight: 650; }
 .measure, .section-row { display: grid; gap: .7rem; min-width: 0; }
 .section-row { border: 1px solid var(--line); border-radius: 8px; padding: .9rem .9rem .3rem; }
