@@ -1,5 +1,5 @@
 // Stands in for server.js inside the browser, so the real screens can be tried without hosting.
-import { normalize, normalizeSettings, estimateProblems, DEFAULT_SETTINGS, uid } from './model.js';
+import { normalize, normalizeSettings, estimateProblems, DEFAULT_SETTINGS, COVER, uid } from './model.js';
 
 // ---------- Storage: this browser, or memory if the browser refuses ----------
 const KEY = 'state';
@@ -29,16 +29,17 @@ const today = () => {
 };
 const sample = () => normalize({
   client: { name: 'Sample Customer', phone: '555-0142', email: 'sample@example.com' },
-  property: { address: '100 Example Lane, Anytown, FL', type: 'House', yearBuilt: '1994', sqft: 1850 },
+  property: { address: '100 Example Lane, Anytown, FL', type: 'House', yearBuilt: '1994', sqft: 1850,
+    sections: [{ label: 'Main house', length: 45, width: 34 }, { label: 'Back addition', length: 20, width: 16 }] },
   date: today(), inspector: 'Demo Owner',
   reason: 'Musty smell in the hall bathroom since a supply line leak in October.',
   outdoor: { temp: 84, rh: 74 },
   rooms: [
-    { name: 'Hall bathroom', temp: 77, rh: 68, growth: 'suspected', area: 14, odor: 'yes', staining: 'yes', leak: 'no',
+    { name: 'Hall bathroom', sqft: 60, sections: [{ length: 10, width: 6 }], temp: 77, rh: 68, growth: 'suspected', area: 14, odor: 'yes', staining: 'yes', leak: 'no',
       source: 'Supply line behind the vanity. Repaired, but the wall was never dried.',
       notes: 'Dark spotting on the drywall behind and beside the vanity.',
       readings: [{ location: 'Wall behind vanity', material: 'Drywall', value: 27.5, level: 'wet' }, { location: 'Baseboard by door', material: 'Wood', value: 17, level: 'elevated' }] },
-    { name: 'Main bedroom', temp: 75, rh: 54, growth: 'none', odor: 'no', staining: 'no', leak: 'no',
+    { name: 'Main bedroom', sqft: 182, sections: [{ length: 14, width: 13 }], temp: 75, rh: 54, growth: 'none', odor: 'no', staining: 'no', leak: 'no',
       readings: [{ location: 'Wall shared with bathroom', material: 'Drywall', value: 9, level: 'dry' }] },
   ],
   samples: [{ type: 'Tape lift', location: 'Wall behind vanity', labId: 'A-01' }],
@@ -102,6 +103,7 @@ const routes = [
   }],
   ['PUT', /^\/inspections\/(\w+)\/photos\/(\w+)\?room=(\w*)$/, ([inspection, id, room], bytes) => {
     editable(find(inspection));
+    if (room === COVER) state.photos = state.photos.filter((p) => p.inspection !== inspection || p.room !== COVER || p.id === id);
     if (!state.photos.some((p) => p.id === id)) state.photos.push({ id, inspection, room, caption: '', bytes });
     return { ok: true };
   }],

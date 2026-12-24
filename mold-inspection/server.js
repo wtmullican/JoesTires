@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, hashPassword, checkPassword, hashToken, newToken } from './db.js';
-import { normalize, normalizeSettings, estimateProblems, DEFAULT_SETTINGS } from './public/model.js';
+import { normalize, normalizeSettings, estimateProblems, DEFAULT_SETTINGS, COVER } from './public/model.js';
 import { reportPdf, estimatePdf } from './pdf.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -255,9 +255,15 @@ export function createApp({ dataDir, setupCode, secure = false }) {
     if (!/^[a-f0-9]{32}$/.test(req.params.photo)) throw new HttpError(400, 'Bad photo id.');
     const body = readJpeg(req);
     if (!db.prepare('SELECT 1 FROM photos WHERE id = ?').get(req.params.photo)) {
+      const room = String(req.query.room ?? '').slice(0, 64);
+      // There is one front photo, so a new one replaces the old.
+      const replaced = room === COVER ? photosFor(row.id).filter((p) => p.room === COVER) : [];
       writeFileSync(photoFile(req.params.photo), body);
-      db.prepare('INSERT INTO photos (id, inspection_id, room, created) VALUES (?, ?, ?, ?)')
-        .run(req.params.photo, row.id, String(req.query.room ?? '').slice(0, 64), now());
+      db.prepare('INSERT INTO photos (id, inspection_id, room, created) VALUES (?, ?, ?, ?)').run(req.params.photo, row.id, room, now());
+      for (const p of replaced) {
+        db.prepare('DELETE FROM photos WHERE id = ?').run(p.id);
+        rmSync(photoFile(p.id), { force: true });
+      }
     }
     res.json({ ok: true });
   });

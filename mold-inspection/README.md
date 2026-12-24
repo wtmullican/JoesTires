@@ -1,6 +1,6 @@
 # Mold inspection app
 
-A phone-first web app for inspectors: job details, rooms, moisture readings, photos, samples,
+A phone-first web app for inspectors: a front photo of the home, job details, measurements, rooms, moisture readings, photos, samples,
 findings, a PDF report, and a PDF estimate. Staff sign in and share the same list of jobs.
 
 ## Try it on a computer

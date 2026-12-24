@@ -1,5 +1,5 @@
 import {
-  uid, num, normalize, totals, lineCents, money, estimateProblems, linesFromFindings, reportGaps,
+  uid, num, feet, sectionSqft, measuredSqft, COVER, normalize, totals, lineCents, money, estimateProblems, linesFromFindings, reportGaps,
   PROPERTY_TYPES, MATERIALS, SAMPLE_TYPES, LABELS, RATE_BASIS,
 } from './model.js';
 import { drafts, queuedPhotos } from './store.js';
@@ -70,10 +70,36 @@ function assign(obj, path, value) {
   const last = keys.pop();
   keys.reduce((o, k) => o[k], obj)[last] = value;
 }
-const field = (label, path, { type = 'text', number = false, unit = '', attrs = '', src = cur.data } = {}) => `
+const field = (label, path, { type = 'text', number = false, length = false, unit = '', attrs = '', src = cur.data } = {}) => `
   <label class="field"><span>${esc(label)}</span><span class="input">
-    <input type="${type}" ${number ? 'inputmode="decimal" data-number' : ''} data-bind="${path}" value="${esc(at(src, path))}" autocomplete="off" ${attrs}>
+    <input type="${type}" ${number ? 'inputmode="decimal" data-number' : ''} ${length ? 'data-length' : ''} data-bind="${path}" value="${esc(at(src, path))}" autocomplete="off" ${attrs}>
     ${unit && `<em${unit === '$' ? ' class="before"' : ''}>${esc(unit)}</em>`}</span></label>`;
+/** Length and width boxes that work out the square feet. Odd shapes use more than one section. */
+function measure(path, title, sizeLabel, labelled) {
+  const owner = at(cur.data, path);
+  return `${field(sizeLabel, `${path}.sqft`, { number: true, unit: 'sq ft' })}
+    <div class="measure"><h3>${esc(title)}</h3>
+      <small>In feet. You can type 12.5 or 12' 6". For an L shape, add a section for each part.</small>
+      ${owner.sections.map((s, n) => `<div class="section-row">${labelled ? field('Part of the house', `${path}.sections.${n}.label`, { attrs: 'placeholder="First floor, addition"' }) : ''}
+        <div class="sides">${field('Length', `${path}.sections.${n}.length`, { length: true, unit: 'ft' })}${field('Width', `${path}.sections.${n}.width`, { length: true, unit: 'ft' })}</div>
+        <div class="line-foot"><button type="button" class="link" data-act="remove-section" data-path="${path}" data-n="${n}">Remove</button><b data-section="${path}.sections.${n}"></b></div></div>`).join('')}
+      <button type="button" class="btn" data-act="add-section" data-path="${path}">${owner.sections.length ? 'Add another section' : 'Measure length and width'}</button></div>`;
+}
+function drawSections() {
+  document.querySelectorAll('[data-section]').forEach((el) => {
+    const n = sectionSqft(at(cur.data, el.dataset.section));
+    el.textContent = n === null ? 'Needs length and width' : `${n.toLocaleString('en-US')} sq ft`;
+  });
+}
+/** Puts the measured total in the size box, which can still be typed over. */
+function recalculate(path) {
+  const owner = at(cur.data, path);
+  const total = measuredSqft(owner.sections);
+  if (total !== null) owner.sqft = total;
+  const box = root.querySelector(`[data-bind="${path}.sqft"]`);
+  if (box) box.value = owner.sqft ?? '';
+  drawSections();
+}
 const area = (label, path, { rows = 4, hint = '', src = cur.data } = {}) => `
   <label class="field"><span>${esc(label)}</span>${hint && `<small>${esc(hint)}</small>`}
     <textarea rows="${rows}" data-bind="${path}">${esc(at(src, path))}</textarea></label>`;
@@ -201,6 +227,7 @@ async function sendPhotos() {
       await queuedPhotos.delete(p.id);
       if (cur?.id === p.inspection) {
         cur.queued = cur.queued.filter((q) => q.id !== p.id);
+        if (p.room === COVER) cur.photos = cur.photos.filter((x) => x.room !== COVER);
         if (!cur.photos.some((x) => x.id === p.id)) cur.photos.push({ id: p.id, room: p.room, caption: '' });
         drawPhotos();
       }
@@ -264,13 +291,28 @@ async function addPhotos(files, room) {
       toast('This device has no room to store the photo. Free up space, or turn off private browsing.');
       continue;
     }
+    if (room === COVER) { // Only the newest front photo matters, so drop any still waiting.
+      for (const old of ins.queued.filter((q) => q.room === COVER)) await queuedPhotos.delete(old.id).catch(() => {});
+      ins.queued = ins.queued.filter((q) => q.room !== COVER);
+    }
     ins.queued.push({ ...p, url: URL.createObjectURL(blob) });
     if (cur === ins) { drawPhotos(); showSync(); }
   }
   sendPhotos();
 }
-const inRoom = (room) => (p) => room ? p.room === room : !cur.data.rooms.some((r) => r.id === p.room);
+const inRoom = (room) => (p) => room ? p.room === room : p.room !== COVER && !cur.data.rooms.some((r) => r.id === p.room);
+const hasCover = () => [...cur.photos, ...cur.queued].some(inRoom(COVER));
+function coverHtml() {
+  const locked = cur.status !== 'draft';
+  const waiting = cur.queued.findLast(inRoom(COVER));
+  const p = waiting ?? cur.photos.findLast(inRoom(COVER));
+  return `${p ? `<img class="cover" src="${waiting ? waiting.url : fileUrl(`/photos/${p.id}`)}" alt="Front of the home">` : ''}
+    ${waiting ? `<p class="muted">${esc(waiting.error ? `Not uploaded: ${waiting.error}` : 'Waiting to upload')}</p>` : ''}
+    ${locked ? (p ? '' : '<p class="muted">No photo was added.</p>') : `<div class="quick"><label class="btn add-photo">${p ? 'Replace photo' : 'Add photo of the home'}<input type="file" accept="image/*" data-photos="${COVER}"></label>
+      ${p ? `<button type="button" class="link" data-act="${waiting ? 'drop-photo' : 'delete-photo'}" data-id="${p.id}">Remove</button>` : ''}</div>`}`;
+}
 function photosHtml(room) {
+  if (room === COVER) return coverHtml();
   const locked = cur.status !== 'draft';
   const done = cur.photos.filter(inRoom(room));
   const waiting = cur.queued.filter(inRoom(room));
@@ -395,6 +437,7 @@ function drawEditor() {
     <nav class="tabs" aria-label="Inspection steps">${TABS.map(([t, label]) => `<a href="#/i/${cur.id}/${t}" ${t === tab ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
     <fieldset class="pane" ${locked && tab !== 'finish' ? 'disabled' : ''}>${VIEWS[tab]()}</fieldset>`);
   drawTitle();
+  drawSections();
   const tabs = root.querySelector('.tabs');
   tabs.scrollLeft = tabs.querySelector('[aria-current]').offsetLeft - 60;
   showSync();
@@ -409,10 +452,12 @@ const roomTag = (r) => r.growth === 'suspected' ? ['bad', `Growth suspected${r.a
 
 const VIEWS = {
   job: () => `
+    <section><h2>Photo of the home</h2><p class="muted">Goes on the front of the report. The street view works best.</p><div id="photos" data-room="${COVER}">${photosHtml(COVER)}</div></section>
     <section><h2>Client</h2>${field('Name', 'client.name')}
       <div class="two">${field('Phone', 'client.phone', { type: 'tel' })}${field('Email', 'client.email', { type: 'email' })}</div></section>
     <section><h2>Property</h2>${field('Address', 'property.address')}
-      <div class="two">${select('Property type', 'property.type', PROPERTY_TYPES)}${field('Year built', 'property.yearBuilt', { attrs: 'inputmode="numeric"' })}${field('Building size', 'property.sqft', { number: true, unit: 'sq ft' })}</div></section>
+      <div class="two">${select('Property type', 'property.type', PROPERTY_TYPES)}${field('Year built', 'property.yearBuilt', { attrs: 'inputmode="numeric"' })}</div>
+      ${measure('property', 'House measurements', 'Building size', true)}</section>
     <section><h2>Visit</h2><div class="two">${field('Date', 'date', { type: 'date' })}${field('Inspector', 'inspector')}
       ${field('Outdoor temperature', 'outdoor.temp', { number: true, unit: '°F' })}${field('Outdoor humidity', 'outdoor.rh', { number: true, unit: '%' })}</div>
       ${area('Reason for the inspection', 'reason', { hint: 'What the client noticed, past leaks, health concerns they mentioned' })}</section>
@@ -424,7 +469,7 @@ const VIEWS = {
     return `<section><h2>Rooms</h2>${cur.data.rooms.length ? `<ul class="rows">${cur.data.rooms.map((r) => {
       const [tone, text] = roomTag(r);
       const count = cur.photos.filter(inRoom(r.id)).length + cur.queued.filter(inRoom(r.id)).length;
-      return `<li><a href="#/i/${cur.id}/rooms/${r.id}"><span class="grow"><b>${esc(r.name || 'Unnamed room')}</b><small>${r.readings.length} reading${r.readings.length === 1 ? '' : 's'}, ${count} photo${count === 1 ? '' : 's'}</small></span><span class="tags"><i class="tag ${tone}">${esc(text)}</i></span></a></li>`;
+      return `<li><a href="#/i/${cur.id}/rooms/${r.id}"><span class="grow"><b>${esc(r.name || 'Unnamed room')}</b><small>${r.sqft !== null ? `${r.sqft.toLocaleString('en-US')} sq ft, ` : ''}${r.readings.length} reading${r.readings.length === 1 ? '' : 's'}, ${count} photo${count === 1 ? '' : 's'}</small></span><span class="tags"><i class="tag ${tone}">${esc(text)}</i></span></a></li>`;
     }).join('')}</ul>` : '<p class="muted">Add each room or area you inspect, including crawl spaces and attics.</p>'}
       <div class="quick">${['Bathroom', 'Kitchen', 'Bedroom', 'Basement', 'Attic', 'Crawl space', 'Laundry', 'Other'].map((x) => `<button type="button" class="btn" data-act="add-room" data-name="${x}">+ ${x}</button>`).join('')}</div></section>
       <section><h2>Exterior and general photos</h2><div id="photos" data-room="">${photosHtml('')}</div></section>`;
@@ -454,7 +499,7 @@ const VIEWS = {
   },
 
   finish: () => {
-    const gaps = reportGaps(cur.data);
+    const gaps = reportGaps(cur.data, hasCover());
     const locked = cur.status === 'complete';
     return `<section><h2>Inspection report</h2>
       ${gaps.length ? `<p>Not filled in yet:</p><ul class="gaps">${gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul><p class="muted">These show as "Not recorded" or are left out of the report.</p>` : '<p>Everything the report needs is filled in.</p>'}
@@ -472,7 +517,9 @@ function roomView(n) {
   const r = cur.data.rooms[n];
   const p = `rooms.${n}`;
   return `<a class="back" href="#/i/${cur.id}/rooms">All rooms</a>
-    <section>${field('Room name', `${p}.name`)}
+    <section>${field('Room name', `${p}.name`)}</section>
+    <section><h2>Room size</h2>${measure(p, 'Room measurements', 'Room size', false)}</section>
+    <section><h2>Conditions</h2>
       ${choice('Visible growth', `${p}.growth`, 'growth')}
       ${r.growth === 'suspected' ? field('Affected area', `${p}.area`, { number: true, unit: 'sq ft' }) : ''}
       <div class="three">${choice('Musty odor', `${p}.odor`, 'yesno')}${choice('Water staining', `${p}.staining`, 'yesno')}${choice('Active leak', `${p}.leak`, 'yesno')}</div>
@@ -558,6 +605,18 @@ const actions = {
     go(`#/i/${cur.id}/rooms`);
   },
   'add-reading'({ n }) { cur.data.rooms[n].readings.push(normalize({ rooms: [{ readings: [{}] }] }).rooms[0].readings[0]); edited(); drawEditor(); },
+  'add-section'({ path }) {
+    at(cur.data, path).sections.push(normalize({ property: { sections: [{}] } }).property.sections[0]);
+    edited();
+    drawEditor();
+    [...root.querySelectorAll('.section-row')].at(-1).querySelector('input').focus();
+  },
+  'remove-section'({ path, n }) {
+    at(cur.data, path).sections.splice(n, 1);
+    recalculate(path);
+    edited();
+    drawEditor();
+  },
   'add-sample'() { cur.data.samples.push(normalize({ samples: [{}] }).samples[0]); edited(); drawEditor(); },
   'add-line'() { cur.data.estimate.items.push(normalize({ estimate: { items: [{ qty: 1 }] } }).estimate.items[0]); edited(); drawEditor(); },
   remove({ list, n }) { at(cur.data, list).splice(n, 1); edited(); drawEditor(); },
@@ -571,7 +630,7 @@ const actions = {
     drawEditor();
   },
   async complete() {
-    const gaps = reportGaps(cur.data);
+    const gaps = reportGaps(cur.data, hasCover());
     if (gaps.length && !await ask({ title: 'Complete with items missing?', body: `${gaps.length} item${gaps.length > 1 ? 's are' : ' is'} not filled in. You can reopen the inspection later.`, confirm: 'Mark complete' })) return;
     await setStatus('complete');
   },
@@ -665,6 +724,14 @@ root.addEventListener('input', (e) => {
   if (!t.dataset.bind) return;
   const inSettings = Boolean(t.closest('#settings'));
   if ('number' in t.dataset) t.setAttribute('aria-invalid', t.value.trim() !== '' && num(t.value, -1e7) === null);
+  if ('length' in t.dataset) {
+    const value = feet(t.value);
+    t.setAttribute('aria-invalid', t.value.trim() !== '' && value === null);
+    assign(cur.data, t.dataset.bind, value);
+    recalculate(t.dataset.bind.split('.sections.')[0]);
+    edited();
+    return;
+  }
   assign(inSettings ? form : cur.data, t.dataset.bind, 'number' in t.dataset ? num(t.value, -1e7) : t.value);
   if (!inSettings) { edited(); drawTitle(); drawTotals(); }
 });

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server.js';
-import { normalize, totals, num, linesFromFindings, reportGaps } from '../public/model.js';
+import { normalize, totals, num, linesFromFindings, reportGaps, feet, measuredSqft } from '../public/model.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'mold-'));
 let base, server, db, cookie, staffCookie;
@@ -86,6 +86,10 @@ test('an inspection saves, detects conflicts, locks when complete, and prints', 
   for (let i = 0; i < 2; i++) assert.equal((await call('PUT', `/inspections/${id}/photos/${photo}?room=${room}`, JPEG)).status, 200);
   assert.equal((await call('GET', `/inspections/${id}`)).body.photos.length, 1);
 
+  for (const c of ['b', 'c']) assert.equal((await call('PUT', `/inspections/${id}/photos/${c.repeat(32)}?room=cover`, JPEG)).status, 200);
+  const covers = (await call('GET', `/inspections/${id}`)).body.photos.filter((p) => p.room === 'cover');
+  assert.deepEqual(covers.map((p) => p.id), ['c'.repeat(32)], 'a new front photo replaces the old one');
+
   const pdf = await call('GET', `/inspections/${id}/report.pdf`);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
@@ -115,4 +119,12 @@ test('estimates are built only from rooms with suspected growth', () => {
     { name: 'Clean', unit: 'sq ft', basis: 'sqft', price: 20 }, { name: 'Filter', unit: 'job', basis: 'job', price: 100 }]);
   assert.deepEqual(lines.map((l) => [l.description, l.qty]), [['Clean: Bath', 12], ['Filter', 1]]);
   assert.ok(reportGaps(data).includes('Client name'));
+});
+
+test('lengths read the way people write them, and sections add up', () => {
+  for (const [typed, want] of [['12.5', 12.5], ["12' 6\"", 12.5], ['12’6”', 12.5], ['12 ft 6 in', 12.5], ["12'", 12], ['150"', 12.5], ['', null], ['abc', null], ["12'x", null]]) {
+    assert.equal(feet(typed), want, typed);
+  }
+  assert.equal(measuredSqft([{ length: 12.5, width: 10 }, { length: 4, width: 3 }, { length: 9, width: null }]), 137);
+  assert.equal(measuredSqft([]), null);
 });

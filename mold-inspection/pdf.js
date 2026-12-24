@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { readFileSync } from 'node:fs';
-import { LABELS, lineCents, totals, money } from './public/model.js';
+import { LABELS, COVER, sectionSqft, measuredSqft, lineCents, totals, money } from './public/model.js';
 
 const INK = '#14242b';
 const MUTED = '#5a6b72';
@@ -154,6 +154,11 @@ function photoGrid(doc, photos) {
 }
 
 const toned = (group, v) => ({ text: LABELS[group][v], color: TONES[v] });
+function roomSize(r) {
+  const sides = r.sections.filter((s) => sectionSqft(s) !== null).map((s) => `${s.length} x ${s.width} ft`).join(' + ');
+  // Dimensions print only when they explain the number, not after someone typed over it.
+  return withUnit(r.sqft, ' sq ft') + (sides && measuredSqft(r.sections) === r.sqft ? ` (${sides})` : '');
+}
 const worst = (r) => ['wet', 'elevated', 'dry'].find((l) => r.readings.some((m) => m.level === l)) ?? '';
 
 export function reportPdf({ data, photos, status, settings, logo }) {
@@ -161,6 +166,18 @@ export function reportPdf({ data, photos, status, settings, logo }) {
     settings, logo, title: 'Mold inspection report', draft: status !== 'complete',
     subtitle: data.property.address || 'Address not recorded',
   });
+  const cover = photos.findLast((p) => p.room === COVER);
+  if (cover) {
+    try {
+      const img = doc.openImage(readFileSync(cover.file));
+      // Phone photos can be tall, so the height is capped to keep the job details on page one.
+      const scale = Math.min(W / img.width, 300 / img.height);
+      const y = doc.y;
+      doc.image(img, M, y, { width: img.width * scale });
+      doc.x = M;
+      doc.y = y + img.height * scale + 18;
+    } catch { /* An unreadable photo should not block the report. */ }
+  }
   facts(doc, [
     ['Client', data.client.name],
     ['Inspection date', longDate(data.date)],
@@ -179,9 +196,10 @@ export function reportPdf({ data, photos, status, settings, logo }) {
   if (data.rooms.length) {
     heading(doc, 'Rooms at a glance');
     table(doc,
-      [{ label: 'Room', w: 3 }, { label: 'Visible growth', w: 2 }, { label: 'Affected area', w: 2 }, { label: 'Highest moisture', w: 2 }],
+      [{ label: 'Room', w: 3 }, { label: 'Room size', w: 1.7 }, { label: 'Visible growth', w: 2 }, { label: 'Affected area', w: 2 }, { label: 'Highest moisture', w: 2 }],
       data.rooms.map((r) => [
         r.name || 'Unnamed room',
+        withUnit(r.sqft, ' sq ft'),
         toned('growth', r.growth),
         r.growth === 'suspected' ? withUnit(r.area, ' sq ft') : '',
         toned('moisture', worst(r)),
@@ -191,6 +209,7 @@ export function reportPdf({ data, photos, status, settings, logo }) {
   for (const r of data.rooms) {
     heading(doc, r.name || 'Unnamed room');
     facts(doc, [
+      ['Room size', roomSize(r)],
       ['Visible growth', LABELS.growth[r.growth] + (r.growth === 'suspected' && r.area !== null ? `, about ${r.area} sq ft` : '')],
       ['Musty odor', LABELS.yesno[r.odor]],
       ['Water staining', LABELS.yesno[r.staining]],
@@ -208,7 +227,7 @@ export function reportPdf({ data, photos, status, settings, logo }) {
     photoGrid(doc, photos.filter((p) => p.room === r.id));
   }
 
-  const loose = photos.filter((p) => !data.rooms.some((r) => r.id === p.room));
+  const loose = photos.filter((p) => p.room !== COVER && !data.rooms.some((r) => r.id === p.room));
   if (loose.length) { heading(doc, 'Other photos'); photoGrid(doc, loose); }
 
   if (data.samples.length) {

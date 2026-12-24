@@ -30,6 +30,28 @@ export function num(v, min = 0, max = 1e7) {
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }
 
+/** Photos filed under this name go on the front of the report. Room ids can never match it. */
+export const COVER = 'cover';
+
+/** Reads a length in feet: 12.5, 12' 6", 12 ft 6 in, or 150". Unreadable becomes null. */
+export function feet(v) {
+  const plain = num(v, 0, 10000);
+  if (plain !== null || typeof v !== 'string') return plain;
+  const m = /^(?:(\d+(?:\.\d+)?)\s*(?:'|ft\.?|feet))?\s*(?:(\d+(?:\.\d+)?)\s*(?:"|''|in\.?|inches)?)?$/i
+    .exec(v.trim().replace(/[‘’′]/g, "'").replace(/[“”″]/g, '"'));
+  if (!m || (m[1] === undefined && m[2] === undefined)) return null;
+  return num(Math.round((Number(m[1] ?? 0) + Number(m[2] ?? 0) / 12) * 100) / 100, 0, 10000);
+}
+const tenth = (n) => Math.round(Number((n * 10).toFixed(6))) / 10;
+/** Square feet of one measured section, or null until both sides are in. */
+export const sectionSqft = (s) => (s.length === null || s.width === null ? null : tenth(s.length * s.width));
+/** Total of the finished sections, or null if there are none. */
+export function measuredSqft(sections) {
+  const done = sections.map(sectionSqft).filter((n) => n !== null);
+  return done.length ? tenth(done.reduce((a, b) => a + b, 0)) : null;
+}
+const sections = (v) => list(v, 30, (s) => ({ id: id(s.id), label: str(s.label, 80), length: num(s.length, 0, 10000), width: num(s.width, 0, 10000) }));
+
 // Prices are kept to the cent, so the printed price times quantity matches the printed amount.
 const cents = (v, min) => { const n = num(v, min); return n === null ? null : Math.round(n * 100) / 100; };
 
@@ -45,6 +67,7 @@ export function normalize(raw) {
       type: pick(p.type, PROPERTY_TYPES),
       yearBuilt: str(p.yearBuilt, 10),
       sqft: num(p.sqft),
+      sections: sections(p.sections),
     },
     date: /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '',
     inspector: str(d.inspector),
@@ -53,6 +76,8 @@ export function normalize(raw) {
     rooms: list(d.rooms, 100, (r) => ({
       id: id(r.id),
       name: str(r.name),
+      sqft: num(r.sqft),
+      sections: sections(r.sections),
       temp: num(r.temp, -80, 150),
       rh: num(r.rh, 0, 100),
       growth: pick(r.growth, ['none', 'suspected']),
@@ -129,8 +154,9 @@ export function linesFromFindings(data, rates) {
 }
 
 /** Gaps worth a second look before a report goes to a customer. */
-export function reportGaps(data) {
+export function reportGaps(data, hasCover) {
   const gaps = [];
+  if (!hasCover) gaps.push('Photo of the home');
   if (!data.client.name) gaps.push('Client name');
   if (!data.property.address) gaps.push('Property address');
   if (!data.date) gaps.push('Inspection date');
